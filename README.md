@@ -31,20 +31,27 @@ python3 plearun_cli.py reports/report_fictional_02.txt records
 - **Identity:** a speed or zero reading cannot prove the reported vehicle's value.
 - **Timestamps:** this sample has too few independent shared events to estimate
   clock offsets, so cross-device timing is deliberately left unresolved.
-- **Precision:** approximate report times use small, explicit tolerances, while
-  unsupported locations, colours, route names, and lane counts remain uncheckable.
-  The report's 911 time is minute-only; the verifier permits a 60-second
-  difference, so 21:10:19 is 41 seconds before 21:11:00 and is treated as a
-  match. This is a minute-precision tolerance, not strict nearest-minute
-  rounding (which would round 21:10:19 to 21:10).
+- **Precision:** hedged times ("about", "around", "~") allow a 60-second
+  difference. An unhedged minute-level logged time must match either the
+  truncated or nearest-rounded minute to count as a match. The dispatch event
+  at 21:10:19 maps to 21:10 under both rules, so a report claim of 21:11 is
+  `not_settled`, not `conflict`: the report's time source is unknown, and the
+  clocks aren't known to be synchronized.
+  Unsupported locations, colours, route names, and lane counts remain uncheckable.
+
+## Citations
+CSV citations use physical line numbers (including headers and preambles), VTT
+citations use cue numbers, and dispatch citations use 1-based event indexes.
+Quotes are exact source substrings and are validated before output.
 
 ## Limitations
 The system may miss natural-language variants and unusual claim structures. It
 does not prove facts beyond the records, does not infer vehicle identity, and may
 use `not_settled` for an arrival-time difference because the stop is approximate
-and the clocks are not defensibly synchronized. A repeated officer statement is
-not independent proof of a measured speed. The speed-limit record has no location
-field, so it cannot establish the limit at this incident.
+and the clocks are not defensibly synchronized. Timestamp disagreement across
+unaligned sources is not enough to assert a conflict. A repeated officer statement
+is not independent proof of a measured speed. The speed-limit record has no
+location field, so it cannot establish the limit at this incident.
 
 ## What breaks first
 Newly reordered CSV headers, embedded CSV newlines, malformed JSON events,

@@ -106,7 +106,7 @@ class SampleData(unittest.TestCase):
         self.assertEqual([finding["finding"] for finding in findings],
                          ["not_settled", "not_settled"])
 
-    def test_direct_dispatch_timestamp_conflict_is_cited(self):
+    def test_unaligned_dispatch_timestamp_mismatch_is_not_settled(self):
         raw = '{"id":"D-1","type":"911_call","logged":"2026-03-02 21:10:19"}'
         event = Evidence(
             "dispatch.json", 1, raw,
@@ -116,9 +116,9 @@ class SampleData(unittest.TestCase):
         index = EvidenceIndexer([], [], [event], [])
         claim = extract_claims("A 911 call was logged at 21:15.")[0]
         result = ClaimVerifier(index).verify(claim)
-        self.assertEqual(result["finding"], "conflict")
-        self.assertEqual(result["cite"], {"file": "dispatch.json", "row": 1})
-        self.assertEqual(result["quote"], raw)
+        self.assertEqual(result["finding"], "not_settled")
+        self.assertNotIn("cite", result)
+        self.assertNotIn("quote", result)
 
     def test_multiple_dispatch_calls_do_not_create_false_conflict(self):
         events = [
@@ -134,15 +134,44 @@ class SampleData(unittest.TestCase):
         result = ClaimVerifier(EvidenceIndexer([], [], events, [])).verify(claim)
         self.assertEqual(result["finding"], "not_settled")
 
-    def test_911_minute_level_tolerance_is_under_one_minute(self):
+    def test_911_unhedged_minute_claim_requires_same_minute_to_match(self):
         records = Path(os.path.join(ROOT, "records"))
         index = EvidenceIndexer(
             [], [], parse_dispatch_json(records / "dispatch.json"), []
         )
-        claim = extract_claims(
+        verifier = ClaimVerifier(index)
+        late_claim = extract_claims(
             "A 911 call reporting the incident was logged at 21:11."
         )[0]
-        self.assertEqual(ClaimVerifier(index).verify(claim)["finding"], "match")
+        result = verifier.verify(late_claim)
+        self.assertEqual(result["finding"], "not_settled")
+        self.assertNotIn("cite", result)
+        self.assertNotIn("quote", result)
+        exact_minute_claim = extract_claims("A 911 call was logged at 21:10.")[0]
+        self.assertEqual(verifier.verify(exact_minute_claim)["finding"], "match")
+
+    def test_911_iso_timestamp_after_t_is_parsed(self):
+        raw = '{"id":"D-2","type":"911_call","logged":"2026-03-02T21:17:19-05:00"}'
+        event = Evidence(
+            "dispatch.json", 1, raw,
+            {"id": "D-2", "type": "911_call", "logged": "2026-03-02T21:17:19-05:00"},
+            TimestampNormalizer.parse("2026-03-02T21:17:19-05:00", "dispatch"),
+        )
+        claim = extract_claims("A 911 call was logged at 21:17.")[0]
+        result = ClaimVerifier(EvidenceIndexer([], [], [event], [])).verify(claim)
+        self.assertEqual(result["finding"], "match")
+        self.assertEqual(result["quote"], '"logged":"2026-03-02T21:17:19-05:00"')
+
+    def test_decisive_stop_quote_is_short_and_exact(self):
+        records = Path(os.path.join(ROOT, "records"))
+        index = EvidenceIndexer(
+            [], parse_notes_csv(records / "notes_cp1252.csv"), [], []
+        )
+        claim = extract_claims("The driver stopped around 21:16.")[0]
+        result = ClaimVerifier(index).verify(claim)
+        self.assertEqual(result["finding"], "match")
+        self.assertEqual(result["quote"], "Stopped at lot ~21:16")
+        self.assertTrue(CitationValidator(index).validate(result["cite"], result["quote"]))
 
 if __name__ == "__main__":
     unittest.main()

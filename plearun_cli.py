@@ -421,7 +421,7 @@ def _number_from_text(text: str) -> list[float]:
 
 
 def _seconds_after_midnight(text: str) -> Optional[int]:
-    match = re.search(r"\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b", text)
+    match = re.search(r"(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)", text)
     if not match:
         return None
     hours, minutes = int(match.group(1)), int(match.group(2))
@@ -434,6 +434,26 @@ def _seconds_after_midnight(text: str) -> Optional[int]:
 def _time_difference_seconds(left: int, right: int) -> int:
     difference = abs(left - right)
     return min(difference, 24 * 3600 - difference)
+
+
+HEDGE_TOLERANCE_SECONDS = 60
+
+
+def _minute_claim_matches(source_seconds: int, claim_seconds: int) -> bool:
+    source_minute = (source_seconds // 60) % (24 * 60)
+    rounded_minute = ((source_seconds + 30) // 60) % (24 * 60)
+    claim_minute = (claim_seconds // 60) % (24 * 60)
+    return claim_minute in (source_minute, rounded_minute)
+
+
+def _short_quote(raw: str, preferred: str) -> str:
+    preferred = preferred.strip()
+    return preferred if preferred and preferred in raw else raw
+
+
+def _logged_quote(item: Evidence) -> str:
+    match = re.search(r'"logged"\s*:\s*(?:"[^"]*"|[^,}\s]+)', item.raw)
+    return match.group(0) if match else item.raw
 
 
 class ClaimVerifier:
@@ -535,7 +555,7 @@ class ClaimVerifier:
                     observed = _seconds_after_midnight(note)
                     if observed is not None and target is not None:
                         difference = _time_difference_seconds(observed, target)
-                        if difference <= 60:
+                        if difference <= HEDGE_TOLERANCE_SECONDS:
                             return self._validated(
                                 claim, self._finding(claim, "match", item, item.raw)
                             )
@@ -552,14 +572,18 @@ class ClaimVerifier:
                     note = item.data.get("Note", "")
                     source_time = _seconds_after_midnight(note)
                     if "stopped" in note.lower() and target is not None and source_time is not None:
-                        if _time_difference_seconds(source_time, target) <= 60:
-                            return self._validated(claim, self._finding(claim, "match", item, item.raw))
+                        if _time_difference_seconds(source_time, target) <= HEDGE_TOLERANCE_SECONDS:
+                            return self._validated(
+                                claim, self._finding(claim, "match", item, _short_quote(item.raw, note))
+                            )
                 for item in self.evidence.vtt:
                     cue_text = item.data.get("text", "")
                     source_time = _seconds_after_midnight(cue_text)
                     if "pulling in" in cue_text.lower() and source_time is not None:
-                        if target is not None and _time_difference_seconds(source_time, target) <= 60:
-                            return self._validated(claim, self._finding(claim, "match", item, item.raw))
+                        if target is not None and _time_difference_seconds(source_time, target) <= HEDGE_TOLERANCE_SECONDS:
+                            return self._validated(
+                                claim, self._finding(claim, "match", item, _short_quote(item.raw, cue_text))
+                            )
                 return self._finding(claim, "not_settled")
 
             if claim.claim_type == "911_call":
@@ -575,19 +599,15 @@ class ClaimVerifier:
                     source_time = _seconds_after_midnight(str(source))
                     if source_time is not None:
                         timed_events.append(item)
-                        if target is not None and _time_difference_seconds(source_time, target) <= 60:
+                        if target is not None and _minute_claim_matches(source_time, target):
                             matching_events.append(item)
                 if len(matching_events) == 1:
                     item = matching_events[0]
                     return self._validated(
-                        claim, self._finding(claim, "match", item, item.raw)
+                        claim, self._finding(claim, "match", item, _logged_quote(item))
                     )
                 if matching_events:
                     return self._finding(claim, "not_settled")
-                if len(timed_events) == 1 and target is not None:
-                    return self._validated(
-                        claim, self._finding(claim, "conflict", timed_events[0], timed_events[0].raw)
-                    )
                 return self._finding(
                     claim, "not_settled" if timed_events else "not_checkable"
                 )

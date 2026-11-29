@@ -40,16 +40,11 @@
         "file": "notes_cp1252.csv",
         "row": 4
       },
-      "quote": "N-3,Officer Lee,Stopped at lot ~21:16,21:16"
+      "quote": "Stopped at lot ~21:16"
     },
     {
       "claim": "A 911 call reporting the incident was logged at 21:11.",
-      "finding": "match",
-      "cite": {
-        "file": "dispatch.json",
-        "row": 1
-      },
-      "quote": "{\n        \"id\": \"D-1001\",\n        \"type\": \"911_call\",\n        \"logged\": \"2026-03-02 21:10:19\"\n      }"
+      "finding": "not_settled"
     },
     {
       "claim": "Dispatch records show a unit on scene roughly 2 minutes after the stop.",
