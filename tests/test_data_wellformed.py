@@ -134,16 +134,22 @@ class SampleData(unittest.TestCase):
         result = ClaimVerifier(EvidenceIndexer([], [], events, [])).verify(claim)
         self.assertEqual(result["finding"], "not_settled")
 
-    def test_911_unhedged_minute_claim_requires_same_minute_to_match(self):
+    def test_911_timestamp_uses_one_minute_tolerance(self):
         records = Path(os.path.join(ROOT, "records"))
         index = EvidenceIndexer(
             [], [], parse_dispatch_json(records / "dispatch.json"), []
         )
         verifier = ClaimVerifier(index)
-        late_claim = extract_claims(
+        within_tolerance = extract_claims(
             "A 911 call reporting the incident was logged at 21:11."
         )[0]
-        result = verifier.verify(late_claim)
+        result = verifier.verify(within_tolerance)
+        self.assertEqual(result["finding"], "match")
+        self.assertEqual(result["quote"], '"logged": "2026-03-02 21:10:19"')
+        outside_tolerance = extract_claims(
+            "A 911 call reporting the incident was logged at 21:12."
+        )[0]
+        result = verifier.verify(outside_tolerance)
         self.assertEqual(result["finding"], "not_settled")
         self.assertNotIn("cite", result)
         self.assertNotIn("quote", result)

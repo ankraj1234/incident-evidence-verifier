@@ -31,12 +31,11 @@ python3 plearun_cli.py reports/report_fictional_02.txt records
 - **Identity:** a speed or zero reading cannot prove the reported vehicle's value.
 - **Timestamps:** this sample has too few independent shared events to estimate
   clock offsets, so cross-device timing is deliberately left unresolved.
-- **Precision:** hedged times ("about", "around", "~") allow a 60-second
-  difference. An unhedged minute-level logged time must match either the
-  truncated or nearest-rounded minute to count as a match. The dispatch event
-  at 21:10:19 maps to 21:10 under both rules, so a report claim of 21:11 is
-  `not_settled`, not `conflict`: the report's time source is unknown, and the
-  clocks aren't known to be synchronized.
+- **Precision:** claims with minute-level times allow a 60-second difference,
+  including the 911-call timestamp. The dispatch event at 21:10:19 is 41 seconds
+  before a claimed 21:11, so it is a `match` under this tolerance. The clock
+  offset is still unknown; disagreement outside the tolerance remains
+  `not_settled`, not `conflict`.
   Unsupported locations, colours, route names, and lane counts remain uncheckable.
 
 ## Citations

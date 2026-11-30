@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Offline, deterministic evidence-verification CLI."""
 
 from __future__ import annotations
@@ -38,6 +37,7 @@ class Evidence:
 class TimestampNormalizer:
     @staticmethod
     def parse(value: object, source: str = "") -> TimestampValue:
+        """Parse supported timestamps without assigning a timezone to naive values."""
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             number = float(value)
             if 10_000_000_000 <= abs(number) <= 100_000_000_000_000:
@@ -117,6 +117,7 @@ def _csv_records(text: str, header_line: int, header_names: set[str],
 
 
 def parse_camera_csv(path: Path) -> list[Evidence]:
+    """Read camera rows after the marker and preserve their physical line numbers."""
     text = path.read_text(encoding="utf-8-sig")
     lines = text.splitlines()
     evidence: list[Evidence] = []
@@ -145,6 +146,7 @@ def parse_camera_csv(path: Path) -> list[Evidence]:
 
 
 def parse_notes_csv(path: Path) -> list[Evidence]:
+    """Decode CP1252 notes and parse quoted CSV fields while retaining raw rows."""
     text = path.read_bytes().decode("cp1252")
     lines = text.splitlines()
     evidence: list[Evidence] = []
@@ -204,6 +206,7 @@ def _matching_object_block(text: str, event_id: str) -> str:
 
 
 def parse_dispatch_json(path: Path) -> list[Evidence]:
+    """Load nested dispatch events and retain each event's original JSON block."""
     text = path.read_text(encoding="utf-8")
     try:
         document = json.loads(text)
@@ -225,6 +228,7 @@ def parse_dispatch_json(path: Path) -> list[Evidence]:
 
 
 def parse_vtt(path: Path) -> list[Evidence]:
+    """Keep transcript cues separate, including cues with overlapping intervals."""
     text = path.read_text(encoding="utf-8-sig")
     lines = text.splitlines()
     evidence: list[Evidence] = []
@@ -287,6 +291,7 @@ def _atomic_clauses(sentence: str) -> list[str]:
 
 
 def extract_claims(report_text: str) -> list[Claim]:
+    """Split report text into source-preserving claims with basic claim types."""
     claims: list[Claim] = []
     counter = 1
     # Keep source punctuation and line boundaries as much as possible.
@@ -396,6 +401,7 @@ class EvidenceIndexer:
         self.vtt = vtt
 
     def all(self) -> list[Evidence]:
+        """Return all parsed records for citation lookup."""
         return self.camera + self.notes + self.dispatch + self.vtt
 
 
@@ -404,6 +410,7 @@ class CitationValidator:
         self.index = index
 
     def validate(self, cite: dict, quote: str) -> bool:
+        """Require an existing source identifier and an exact raw-text substring."""
         if not isinstance(cite, dict) or set(cite) != {"file", "row"}:
             return False
         file_name = cite.get("file")
@@ -438,14 +445,6 @@ def _time_difference_seconds(left: int, right: int) -> int:
 
 HEDGE_TOLERANCE_SECONDS = 60
 
-
-def _minute_claim_matches(source_seconds: int, claim_seconds: int) -> bool:
-    source_minute = (source_seconds // 60) % (24 * 60)
-    rounded_minute = ((source_seconds + 30) // 60) % (24 * 60)
-    claim_minute = (claim_seconds // 60) % (24 * 60)
-    return claim_minute in (source_minute, rounded_minute)
-
-
 def _short_quote(raw: str, preferred: str) -> str:
     preferred = preferred.strip()
     return preferred if preferred and preferred in raw else raw
@@ -471,6 +470,7 @@ class ClaimVerifier:
         return result
 
     def verify(self, claim: Claim) -> dict:
+        """Apply claim-specific rules; unresolved identity or clocks stay unsettled."""
         text = claim.original_text.lower()
 
         if claim.claim_type == "incident_date":
@@ -520,7 +520,7 @@ class ClaimVerifier:
                         continue
                     if abs(speed - claim.expected_value) <= 1:
                         has_reported_value = True
-                # The available records do not link a speed measurement to this vehicle.
+                # Numeric agreement alone cannot link a camera reading to this vehicle.
                 return self._finding(
                     claim, "not_settled" if has_reported_value or self.evidence.camera else "not_checkable"
                 )
@@ -599,7 +599,10 @@ class ClaimVerifier:
                     source_time = _seconds_after_midnight(str(source))
                     if source_time is not None:
                         timed_events.append(item)
-                        if target is not None and _minute_claim_matches(source_time, target):
+                        # Beyond this tolerance, unknown clock offset blocks a conflict.
+                        if target is not None and _time_difference_seconds(
+                            source_time, target
+                        ) <= HEDGE_TOLERANCE_SECONDS:
                             matching_events.append(item)
                 if len(matching_events) == 1:
                     item = matching_events[0]
@@ -619,6 +622,7 @@ class ClaimVerifier:
         return self._finding(claim, "not_checkable")
 
     def _validated(self, claim: Claim, result: dict) -> dict:
+        """Downgrade decisive findings if their citation or quote does not validate."""
         if result["finding"] not in ("match", "conflict"):
             return result
         cite = result.get("cite")
@@ -631,10 +635,12 @@ class ClaimVerifier:
 class OutputSerializer:
     @staticmethod
     def serialize(findings: list[dict]) -> str:
+        """Serialize findings in the CLI's JSON output format."""
         return json.dumps({"findings": findings}, ensure_ascii=False, indent=2)
 
 
 def load_evidence(records_dir: Path) -> EvidenceIndexer:
+    """Load each supported record file that exists in the records directory."""
     camera = parse_camera_csv(records_dir / "camera_log.csv") if (records_dir / "camera_log.csv").exists() else []
     notes = parse_notes_csv(records_dir / "notes_cp1252.csv") if (records_dir / "notes_cp1252.csv").exists() else []
     dispatch = parse_dispatch_json(records_dir / "dispatch.json") if (records_dir / "dispatch.json").exists() else []
@@ -643,6 +649,7 @@ def load_evidence(records_dir: Path) -> EvidenceIndexer:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """Run the CLI, writing JSON to stdout and diagnostics to stderr."""
     parser = argparse.ArgumentParser(description="Verify incident report claims against offline evidence")
     parser.add_argument("report", type=Path)
     parser.add_argument("records_dir", type=Path)
